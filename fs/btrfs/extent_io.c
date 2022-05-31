@@ -4578,6 +4578,42 @@ static void assert_eb_folio_uptodate(const struct extent_buffer *eb, int i)
 	}
 }
 
+/* Take a sha256 of a portion of an extent buffer. */
+void extent_buffer_sha256(const struct extent_buffer *eb,
+			  unsigned long start,
+			  unsigned long len, u8 *out)
+{
+	struct sha256_ctx ctx;
+	size_t offset;
+	int i = get_eb_folio_index(eb, start);
+
+	if (check_eb_range(eb, start, len))
+		return;
+
+	if (eb->addr) {
+		sha256(eb->addr + start, len, out);
+		return;
+	}
+
+	offset = get_eb_offset_in_folio(eb, start);
+
+	sha256_init(&ctx);
+	while (len > 0) {
+		struct folio *folio = eb->folios[i];
+		void *data = folio_address(folio) + offset;
+		size_t cur_len = min(len, folio_size(folio) - offset);
+
+		assert_eb_folio_uptodate(eb, i);
+
+		sha256_update(&ctx, data, cur_len);
+
+		len -= cur_len;
+		offset = 0;
+		i++;
+	}
+	sha256_final(&ctx, out);
+}
+
 static void __write_extent_buffer(const struct extent_buffer *eb,
 				  const void *srcv, unsigned long start,
 				  unsigned long len, bool use_memmove)
