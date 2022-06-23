@@ -174,8 +174,8 @@ int btrfs_split_extent_map(struct btrfs_inode *inode, u64 start, u64 len, u64 pr
 			   u64 new_logical);
 
 struct extent_map *btrfs_alloc_extent_map(void);
-#define btrfs_free_extent_map(em) btrfs_free_extent_map_safe(em, NULL)
-void btrfs_free_extent_map_safe(struct extent_map *em, struct list_head *freed_list);
+#define btrfs_free_extent_map(em) btrfs_free_extent_map_late(em, NULL)
+void btrfs_free_extent_map_late(struct extent_map *em, struct list_head *freed_list);
 void btrfs_free_pending_extent_maps(struct list_head *freed_extents);
 int __init btrfs_extent_map_init(void);
 void __cold btrfs_extent_map_exit(void);

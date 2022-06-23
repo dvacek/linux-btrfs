@@ -68,7 +68,7 @@ struct extent_map *btrfs_alloc_extent_map(void)
  * If some @freed_extents list was passed, this must be followed by
  * btrfs_free_pending_extent_maps() to clear the pending frees.
  */
-void btrfs_free_extent_map_safe(struct extent_map *em, struct list_head *freed_extents)
+void btrfs_free_extent_map_late(struct extent_map *em, struct list_head *freed_extents)
 {
 	if (!em)
 		return;
@@ -96,7 +96,7 @@ void btrfs_free_extent_map_safe(struct extent_map *em, struct list_head *freed_e
  *
  * If there are any objects on the freed_extents list go ahead and free them
  * here in a safe context.  This is to be coupled with any uses of
- * btrfs_free_extent_map_safe(em, !NULL).
+ * btrfs_free_extent_map_late(em, !NULL).
  */
 void btrfs_free_pending_extent_maps(struct list_head *freed_extents)
 {
@@ -824,7 +824,7 @@ static void drop_all_extent_maps_fast(struct btrfs_inode *inode)
 		em = rb_entry(node, struct extent_map, rb_node);
 		em->flags &= ~(EXTENT_FLAG_PINNED | EXTENT_FLAG_LOGGING);
 		btrfs_remove_extent_mapping(inode, em);
-		btrfs_free_extent_map_safe(em, &freed_extents);
+		btrfs_free_extent_map_late(em, &freed_extents);
 
 		if (cond_resched_rwlock_write(&tree->lock))
 			node = rb_first(&tree->root);
@@ -1029,7 +1029,7 @@ remove_em:
 		btrfs_free_extent_map(em);
 next:
 		/* Once for us (for our lookup reference). */
-		btrfs_free_extent_map_safe(em, &freed_extents);
+		btrfs_free_extent_map_late(em, &freed_extents);
 
 		em = next_em;
 	}

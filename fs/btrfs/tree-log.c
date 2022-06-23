@@ -5384,7 +5384,7 @@ process:
 		 */
 		if (ret) {
 			btrfs_clear_em_logging(inode, em);
-			btrfs_free_extent_map_safe(em, &freed_extents);
+			btrfs_free_extent_map_late(em, &freed_extents);
 			continue;
 		}
 
@@ -5393,7 +5393,7 @@ process:
 		ret = log_one_extent(trans, inode, em, path, ctx);
 		write_lock(&tree->lock);
 		btrfs_clear_em_logging(inode, em);
-		btrfs_free_extent_map_safe(em, &freed_extents);
+		btrfs_free_extent_map_late(em, &freed_extents);
 	}
 	WARN_ON(!list_empty(&extents));
 	write_unlock(&tree->lock);
