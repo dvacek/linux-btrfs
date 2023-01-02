@@ -80,12 +80,17 @@ void btrfs_free_extent_map_late(struct extent_map *em, struct list_head *freed_e
 	WARN_ON(!list_empty(&em->list));
 
 	/*
+	 * We could take a lock freeing the fscrypt_info, so
 	 * add this em to the list to be freed later (if one was given).
 	 */
-	if (freed_extents)
+	if (freed_extents && em->fscrypt_info)
 		return list_add_tail(&em->list, freed_extents);
 
+	/* We may want to free the em later from freed_extents list. */
+//	ASSERT(!em->fscrypt_info || !lockdep_is_held(&tree->lock));
+
 	/* Nothing scary here, just free the object. */
+	fscrypt_put_extent_info(em->fscrypt_info);
 	kmem_cache_free(extent_map_cache, em);
 }
 
@@ -104,6 +109,7 @@ void btrfs_free_pending_extent_maps(struct list_head *freed_extents)
 
 	while ((em = list_first_entry_or_null(freed_extents, struct extent_map, list))) {
 		list_del(&em->list);
+		fscrypt_put_extent_info(em->fscrypt_info);
 		kmem_cache_free(extent_map_cache, em);
 	}
 }
@@ -263,6 +269,10 @@ static bool can_merge_extent_map(const struct extent_map *em)
 	if (!list_empty(&em->list))
 		return false;
 
+	/* We can't merge encrypted extents. */
+	if (em->fscrypt_info)
+		return false;
+
 	return true;
 }
 
@@ -282,6 +292,10 @@ static bool mergeable_maps(const struct extent_map *prev, const struct extent_ma
 
 	if (next->disk_bytenr < EXTENT_MAP_LAST_BYTE - 1)
 		return btrfs_extent_map_block_start(next) == extent_map_block_end(prev);
+
+	/* Don't merge adjacent encrypted maps. */
+	if (prev->fscrypt_info || next->fscrypt_info)
+		return false;
 
 	/* HOLES and INLINE extents. */
 	return next->disk_bytenr == prev->disk_bytenr;
@@ -951,6 +965,7 @@ void btrfs_drop_extent_map_range(struct btrfs_inode *inode, u64 start, u64 end,
 
 			split->generation = gen;
 			split->flags = flags;
+			split->fscrypt_info = fscrypt_get_extent_info(em->fscrypt_info);
 			replace_extent_mapping(inode, em, split, modified);
 			btrfs_free_extent_map(split);
 			split = split2;
@@ -979,6 +994,7 @@ void btrfs_drop_extent_map_range(struct btrfs_inode *inode, u64 start, u64 end,
 				split->ram_bytes = split->len;
 			}
 
+			split->fscrypt_info = fscrypt_get_extent_info(em->fscrypt_info);
 			if (btrfs_extent_map_in_tree(em)) {
 				replace_extent_mapping(inode, em, split, modified);
 			} else {
@@ -1137,6 +1153,7 @@ int btrfs_split_extent_map(struct btrfs_inode *inode, u64 start, u64 len, u64 pr
 	split_pre->ram_bytes = split_pre->len;
 	split_pre->flags = flags;
 	split_pre->generation = em->generation;
+	split_pre->fscrypt_info = fscrypt_get_extent_info(em->fscrypt_info);
 
 	replace_extent_mapping(inode, em, split_pre, true);
 
@@ -1154,6 +1171,8 @@ int btrfs_split_extent_map(struct btrfs_inode *inode, u64 start, u64 len, u64 pr
 	split_mid->ram_bytes = split_mid->len;
 	split_mid->flags = flags;
 	split_mid->generation = em->generation;
+	split_mid->fscrypt_info = fscrypt_get_extent_info(em->fscrypt_info);
+
 	add_extent_mapping(inode, split_mid, true);
 
 	/* Once for us */
