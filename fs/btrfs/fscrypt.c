@@ -12,7 +12,9 @@
 #include "ioctl.h"
 #include "messages.h"
 #include "root-tree.h"
+#include "super.h"
 #include "transaction.h"
+#include "volumes.h"
 #include "xattr.h"
 
 /*
@@ -173,10 +175,42 @@ static bool btrfs_fscrypt_empty_dir(struct inode *inode)
 	return inode->i_size == BTRFS_EMPTY_DIR_SIZE;
 }
 
+static unsigned int btrfs_fscrypt_get_devices(struct super_block *sb,
+					      struct block_device *devs[FSCRYPT_MAX_DEVICES])
+{
+	struct btrfs_fs_info *fs_info = btrfs_sb(sb);
+	struct btrfs_fs_devices *fs_devices = fs_info->fs_devices;
+	int nr_devices = fs_devices->open_devices;
+	struct btrfs_device *device;
+	int i = 0;
+
+//	return 0;
+
+	rcu_read_lock();
+	list_for_each_entry_rcu(device, &fs_devices->devices, dev_list) {
+		if (!test_bit(BTRFS_DEV_STATE_IN_FS_METADATA, &device->dev_state) ||
+		    !device->bdev ||
+		    test_bit(BTRFS_DEV_STATE_REPLACE_TGT, &device->dev_state))
+			continue;
+
+		if (WARN_ON_ONCE(i >= FSCRYPT_MAX_DEVICES))
+			break;
+
+		devs[i++] = device->bdev;
+
+		if (i >= nr_devices)
+			break;
+	}
+	rcu_read_unlock();
+
+	return i;
+}
+
 const struct fscrypt_operations btrfs_fscrypt_ops = {
 	.inode_info_offs	= (int)offsetof(struct btrfs_inode, i_crypt_info) -
 				  (int)offsetof(struct btrfs_inode, vfs_inode),
 	.get_context		= btrfs_fscrypt_get_context,
 	.set_context		= btrfs_fscrypt_set_context,
 	.empty_dir		= btrfs_fscrypt_empty_dir,
+	.get_devices		= btrfs_fscrypt_get_devices,
 };
