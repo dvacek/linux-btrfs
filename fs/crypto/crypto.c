@@ -41,6 +41,7 @@ static mempool_t *fscrypt_bounce_page_pool = NULL;
 static DEFINE_MUTEX(fscrypt_init_mutex);
 
 struct kmem_cache *fscrypt_inode_info_cachep;
+struct kmem_cache *fscrypt_extent_info_cachep;
 
 static struct page *fscrypt_alloc_bounce_page(gfp_t gfp_flags)
 {
@@ -343,6 +344,9 @@ static int __init fscrypt_init(void)
 	fscrypt_inode_info_cachep = KMEM_CACHE(fscrypt_inode_info,
 					       SLAB_RECLAIM_ACCOUNT |
 					       SLAB_PANIC);
+	fscrypt_extent_info_cachep = KMEM_CACHE(fscrypt_extent_info,
+						SLAB_RECLAIM_ACCOUNT |
+						SLAB_PANIC);
 	fscrypt_init_keyring();
 	return 0;
 }
