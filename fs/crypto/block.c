@@ -112,7 +112,8 @@ int fscrypt_prepare_inline_crypt_key(struct fscrypt_prepared_key *prep_key,
 				  mode->blk_crypto_mode,
 				  fscrypt_get_dun_bytes(ci),
 				  1U << ci->ci_data_unit_bits,
-				  inlinecrypt ? BLK_CRYPTO_CFG_ALLOW_HW : 0);
+				  inlinecrypt ? BLK_CRYPTO_CFG_ALLOW_HW : 0,
+				  NULL);
 	if (err) {
 		fscrypt_err(inode, "Error %d initializing blk-crypto key", err);
 		goto fail;

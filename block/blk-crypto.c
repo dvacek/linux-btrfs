@@ -301,6 +301,8 @@ int __blk_crypto_rq_bio_prep(struct request *rq, struct bio *bio,
  *	       key is used
  * @data_unit_size: the data unit size to use for en/decryption
  * @flags: BLK_CRYPTO_CFG_* flags
+ * @process_bio: the call back if the upper layer needs to process the encrypted
+ *		 bio or NULL if no such callback is needed
  *
  * Return: 0 on success, -errno on failure.  The caller is responsible for
  *	   zeroizing both blk_key and key_bytes when done with them.
@@ -310,7 +312,8 @@ int blk_crypto_init_key(struct blk_crypto_key *blk_key,
 			enum blk_crypto_key_type key_type,
 			enum blk_crypto_mode_num crypto_mode,
 			unsigned int dun_bytes,
-			unsigned int data_unit_size, int flags)
+			unsigned int data_unit_size, int flags,
+			blk_crypto_process_bio_t process_bio)
 {
 	const struct blk_crypto_mode *mode;
 
@@ -350,6 +353,7 @@ int blk_crypto_init_key(struct blk_crypto_key *blk_key,
 	blk_key->crypto_cfg.data_unit_size = data_unit_size;
 	blk_key->crypto_cfg.key_type = key_type;
 	blk_key->crypto_cfg.flags = flags;
+	blk_key->crypto_cfg.process_bio = process_bio;
 	blk_key->data_unit_size_bits = ilog2(data_unit_size);
 	blk_key->size = key_size;
 	memcpy(blk_key->bytes, key_bytes, key_size);
@@ -382,6 +386,8 @@ bool blk_crypto_config_supported_natively(struct block_device *bdev,
 	if (profile->max_dun_bytes_supported < cfg->dun_bytes)
 		return false;
 	if (!(profile->key_types_supported & cfg->key_type))
+		return false;
+	if (cfg->process_bio && !blk_crypto_profile_is_fallback(profile))
 		return false;
 	return true;
 }
