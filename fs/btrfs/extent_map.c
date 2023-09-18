@@ -55,16 +55,55 @@ struct extent_map *btrfs_alloc_extent_map(void)
 }
 
 /*
- * Drop the reference out on @em by one and free the structure if the reference
- * count hits zero.
+ * Drop a ref for the extent map.
+ *
+ * @em:			the em to drop the reference to.
+ * @freed_extents:	optional list for later processing or NULL.
+ *
+ * Drop the reference on @em by one, if the reference count hits 0 and
+ * there is an object on the em that can't be safely freed in the current
+ * context (if we are holding the extent_map_tree->lock for example),
+ * then add it to the freed_extents list for later processing.
+ *
+ * If some @freed_extents list was passed, this must be followed by
+ * btrfs_free_pending_extent_maps() to clear the pending frees.
  */
-void btrfs_free_extent_map(struct extent_map *em)
+void btrfs_free_extent_map_safe(struct extent_map *em, struct list_head *freed_extents)
 {
 	if (!em)
 		return;
-	if (refcount_dec_and_test(&em->refs)) {
-		WARN_ON(btrfs_extent_map_in_tree(em));
-		WARN_ON(!list_empty(&em->list));
+
+	if (!refcount_dec_and_test(&em->refs))
+		return;
+
+	WARN_ON(btrfs_extent_map_in_tree(em));
+	WARN_ON(!list_empty(&em->list));
+
+	/*
+	 * add this em to the list to be freed later (if one was given).
+	 */
+	if (freed_extents)
+		return list_add_tail(&em->list, freed_extents);
+
+	/* Nothing scary here, just free the object. */
+	kmem_cache_free(extent_map_cache, em);
+}
+
+/*
+ * Free the em objects that exist on the given list.
+ *
+ * @freed_extents:	the list to free the objects from.
+ *
+ * If there are any objects on the freed_extents list go ahead and free them
+ * here in a safe context.  This is to be coupled with any uses of
+ * btrfs_free_extent_map_safe(em, !NULL).
+ */
+void btrfs_free_pending_extent_maps(struct list_head *freed_extents)
+{
+	struct extent_map *em;
+
+	while ((em = list_first_entry_or_null(freed_extents, struct extent_map, list))) {
+		list_del(&em->list);
 		kmem_cache_free(extent_map_cache, em);
 	}
 }
@@ -773,6 +812,7 @@ int btrfs_add_extent_mapping(struct btrfs_inode *inode,
 static void drop_all_extent_maps_fast(struct btrfs_inode *inode)
 {
 	struct extent_map_tree *tree = &inode->extent_tree;
+	LIST_HEAD(freed_extents);
 	struct rb_node *node;
 
 	write_lock(&tree->lock);
@@ -784,7 +824,7 @@ static void drop_all_extent_maps_fast(struct btrfs_inode *inode)
 		em = rb_entry(node, struct extent_map, rb_node);
 		em->flags &= ~(EXTENT_FLAG_PINNED | EXTENT_FLAG_LOGGING);
 		btrfs_remove_extent_mapping(inode, em);
-		btrfs_free_extent_map(em);
+		btrfs_free_extent_map_safe(em, &freed_extents);
 
 		if (cond_resched_rwlock_write(&tree->lock))
 			node = rb_first(&tree->root);
@@ -792,6 +832,8 @@ static void drop_all_extent_maps_fast(struct btrfs_inode *inode)
 			node = next;
 	}
 	write_unlock(&tree->lock);
+
+	btrfs_free_pending_extent_maps(&freed_extents);
 }
 
 /*
@@ -815,6 +857,7 @@ void btrfs_drop_extent_map_range(struct btrfs_inode *inode, u64 start, u64 end,
 	struct extent_map *split2;
 	struct extent_map *em;
 	struct extent_map_tree *em_tree = &inode->extent_tree;
+	LIST_HEAD(freed_extents);
 	u64 len = end - start + 1;
 
 	WARN_ON(end < start);
@@ -986,13 +1029,14 @@ remove_em:
 		btrfs_free_extent_map(em);
 next:
 		/* Once for us (for our lookup reference). */
-		btrfs_free_extent_map(em);
+		btrfs_free_extent_map_safe(em, &freed_extents);
 
 		em = next_em;
 	}
 
 	write_unlock(&em_tree->lock);
 
+	btrfs_free_pending_extent_maps(&freed_extents);
 	btrfs_free_extent_map(split);
 	btrfs_free_extent_map(split2);
 }

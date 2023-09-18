@@ -5336,6 +5336,7 @@ static int btrfs_log_changed_extents(struct btrfs_trans_handle *trans,
 	struct btrfs_ordered_extent *tmp;
 	struct extent_map *em, *n;
 	LIST_HEAD(extents);
+	LIST_HEAD(freed_extents);
 	struct extent_map_tree *tree = &inode->extent_tree;
 	int ret = 0;
 	int num = 0;
@@ -5383,7 +5384,7 @@ process:
 		 */
 		if (ret) {
 			btrfs_clear_em_logging(inode, em);
-			btrfs_free_extent_map(em);
+			btrfs_free_extent_map_safe(em, &freed_extents);
 			continue;
 		}
 
@@ -5392,10 +5393,12 @@ process:
 		ret = log_one_extent(trans, inode, em, path, ctx);
 		write_lock(&tree->lock);
 		btrfs_clear_em_logging(inode, em);
-		btrfs_free_extent_map(em);
+		btrfs_free_extent_map_safe(em, &freed_extents);
 	}
 	WARN_ON(!list_empty(&extents));
 	write_unlock(&tree->lock);
+
+	btrfs_free_pending_extent_maps(&freed_extents);
 
 	if (!ret)
 		ret = btrfs_log_prealloc_extents(trans, inode, path, ctx);
