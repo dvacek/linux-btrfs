@@ -790,14 +790,15 @@ static void csum_one_bio(struct btrfs_bio *bbio)
 {
 	struct btrfs_inode *inode = bbio->inode;
 	struct btrfs_fs_info *fs_info = inode->root->fs_info;
+	struct bio *bio = bbio->csum_bio;
 	struct btrfs_ordered_sum *sums = bbio->sums;
 	const u32 blocksize = fs_info->sectorsize;
 	int index = 0;
 
 	for (struct bvec_iter *iter = &bbio->csum_saved_iter;
 	     iter->bi_size;
-	     bio_advance_iter(&bbio->bio, iter, blocksize)) {
-		btrfs_csum_one_bio_block(fs_info, &bbio->bio, iter, sums->sums + index);
+	     bio_advance_iter(bio, iter, blocksize)) {
+		btrfs_csum_one_bio_block(fs_info, bio, iter, sums->sums + index);
 
 		index += fs_info->csum_size;
 	}
@@ -820,7 +821,7 @@ int btrfs_csum_one_bio(struct btrfs_bio *bbio, bool async)
 	struct btrfs_ordered_extent *ordered = bbio->ordered;
 	struct btrfs_inode *inode = bbio->inode;
 	struct btrfs_fs_info *fs_info = inode->root->fs_info;
-	struct bio *bio = &bbio->bio;
+	struct bio *bio = bbio->csum_bio?: (bbio->csum_bio = &bbio->bio);
 	struct btrfs_ordered_sum *sums;
 	unsigned nofs_flag;
 
