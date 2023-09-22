@@ -340,6 +340,14 @@ out:
 	return ret;
 }
 
+static inline bool inode_skip_csum(struct btrfs_inode *inode)
+{
+	struct btrfs_fs_info *fs_info = inode->root->fs_info;
+
+	return (inode->flags & BTRFS_INODE_NODATASUM) ||
+		test_bit(BTRFS_FS_STATE_NO_DATA_CSUMS, &fs_info->fs_state);
+}
+
 /*
  * Lookup the checksum for the read bio in csum tree.
  *
@@ -360,8 +368,7 @@ int btrfs_lookup_bio_sums(struct btrfs_bio *bbio)
 	u32 bio_offset = 0;
 	bool using_commit_root = false;
 
-	if ((inode->flags & BTRFS_INODE_NODATASUM) ||
-	    test_bit(BTRFS_FS_STATE_NO_DATA_CSUMS, &fs_info->fs_state))
+	if (inode_skip_csum(inode))
 		return 0;
 
 	/*
@@ -824,6 +831,9 @@ int btrfs_csum_one_bio(struct btrfs_bio *bbio, bool async)
 	struct bio *bio = bbio->csum_bio?: (bbio->csum_bio = &bbio->bio);
 	struct btrfs_ordered_sum *sums;
 	unsigned nofs_flag;
+
+	if (inode_skip_csum(inode))
+		return 0;
 
 	nofs_flag = memalloc_nofs_save();
 	sums = kvzalloc(btrfs_ordered_sum_size(fs_info, bio->bi_iter.bi_size),

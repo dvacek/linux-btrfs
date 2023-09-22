@@ -3527,6 +3527,7 @@ bool btrfs_bio_data_csum_ok(struct btrfs_bio *bbio,
 {
 	struct btrfs_inode *inode = bbio->inode;
 	struct btrfs_fs_info *fs_info = inode->root->fs_info;
+	struct bio *bio;
 	struct bvec_iter iter = *orig_iter;
 	const u32 blocksize = fs_info->sectorsize;
 	const u32 bio_offset = (iter.bi_sector - bbio->saved_iter.bi_sector) << SECTOR_SHIFT;
@@ -3550,9 +3551,12 @@ bool btrfs_bio_data_csum_ok(struct btrfs_bio *bbio,
 		return true;
 	}
 
-	csum_expected = bbio->csum + (bio_offset >> fs_info->sectorsize_bits) *
-				fs_info->csum_size;
-	btrfs_csum_one_bio_block(fs_info, &bbio->bio, orig_iter, csum);
+	if (bio_op(&bbio->bio) == REQ_OP_READ || !bbio->csum_bio)
+		bio = &bbio->bio;
+	else
+		bio = bbio->csum_bio;
+	btrfs_csum_one_bio_block(fs_info, bio, orig_iter, csum);
+	csum_expected = bbio->csum + (bio_offset >> fs_info->sectorsize_bits) *	fs_info->csum_size;
 	if (unlikely(memcmp(csum, csum_expected, fs_info->csum_size) != 0))
 		goto zeroit;
 	return true;
@@ -3563,13 +3567,13 @@ zeroit:
 	if (dev)
 		btrfs_dev_stat_inc_and_print(dev, BTRFS_DEV_STAT_CORRUPTION_ERRS);
 	while (cur < blocksize) {
-		struct page *page = bio_iter_page(&bbio->bio, iter);
-		const u32 pg_off = bio_iter_offset(&bbio->bio, iter);
-		const u32 cur_len = min(bio_iter_len(&bbio->bio, iter), blocksize - cur);
+		struct page *page = bio_iter_page(bio, iter);
+		const u32 pg_off = bio_iter_offset(bio, iter);
+		const u32 cur_len = min(bio_iter_len(bio, iter), blocksize - cur);
 
 		memzero_page(page, pg_off, cur_len);
 
-		bio_advance_iter_single(&bbio->bio, &iter, cur_len);
+		bio_advance_iter_single(bio, &iter, cur_len);
 		cur += cur_len;
 	}
 	return false;
