@@ -556,10 +556,13 @@ struct fscrypt_master_key_secret {
  *
  * FSCRYPT_KEY_STATUS_INCOMPLETELY_REMOVED
  *	Removal of this key has been initiated, but some inodes that were
- *	unlocked with it are still in-use.  Like ABSENT, ->mk_secret is wiped,
- *	and the key can no longer be used to unlock inodes.  Unlike ABSENT, the
- *	key is still in the keyring; ->mk_decrypted_inodes is nonempty; and
- *	->mk_active_refs > 0, being equal to the size of ->mk_decrypted_inodes.
+ *	unlocked with it are still in-use.
+ *	->mk_secret exists only if the filesystem uses extent-based encryption,
+ *	to support key derivation during file data writeback; otherwise it is
+ *	wiped.  Either way, the key can no longer be used to unlock inodes.
+ *	Unlike ABSENT, the key is still in the keyring; ->mk_decrypted_inodes
+ *	is nonempty; and ->mk_active_refs > 0, being equal to the size of
+ *	->mk_decrypted_inodes.
  *
  *	This state transitions to ABSENT if ->mk_decrypted_inodes becomes empty,
  *	or to PRESENT if FS_IOC_ADD_ENCRYPTION_KEY is called again for this key.
