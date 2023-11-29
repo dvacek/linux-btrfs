@@ -1695,27 +1695,20 @@ static int find_extent_clone(struct send_ctx *sctx,
 	return ret;
 }
 
-static int read_symlink(struct btrfs_root *root,
-			u64 ino,
-			struct fs_path *dest)
+static int __read_symlink(struct btrfs_root *root, struct btrfs_key *key, struct btrfs_path *path,
+			  u64 ino, struct fs_path *dest)
 {
 	int ret;
-	BTRFS_PATH_AUTO_FREE(path);
-	struct btrfs_key key;
 	struct btrfs_file_extent_item *ei;
 	u8 type;
 	u8 compression;
 	unsigned long off;
 	int len;
 
-	path = alloc_path_for_send();
-	if (!path)
-		return -ENOMEM;
-
-	key.objectid = ino;
-	key.type = BTRFS_EXTENT_DATA_KEY;
-	key.offset = 0;
-	ret = btrfs_search_slot(NULL, root, &key, path, 0, 0);
+	key->objectid = ino;
+	key->type = BTRFS_EXTENT_DATA_KEY;
+	key->offset = 0;
+	ret = btrfs_search_slot(NULL, root, key, path, 0, 0);
 	if (ret < 0)
 		return ret;
 	if (unlikely(ret)) {
@@ -1756,6 +1749,65 @@ static int read_symlink(struct btrfs_root *root,
 	len = btrfs_file_extent_ram_bytes(path->nodes[0], ei);
 
 	return fs_path_add_from_extent_buffer(dest, path->nodes[0], off, len);
+}
+
+static int read_symlink_encrypted(struct btrfs_root *root, u64 ino, struct fs_path *dest)
+{
+	DEFINE_DELAYED_CALL(done);
+	const char *buf;
+	struct folio *folio;
+	struct btrfs_inode *bino = btrfs_iget(ino, root);
+	struct inode *inode = &bino->vfs_inode;
+	int ret = 0;
+
+	if (IS_ERR(bino))
+		return PTR_ERR(bino);
+
+	folio = read_mapping_folio(inode->i_mapping, 0, NULL);
+	if (IS_ERR(folio)) {
+		iput(inode);
+		return PTR_ERR(folio);
+	}
+
+	buf = fscrypt_get_symlink(inode, folio_address(folio),
+				  BTRFS_MAX_INLINE_DATA_SIZE(root->fs_info),
+				  &done);
+	folio_put(folio);
+
+	if (IS_ERR(buf)) {
+		iput(inode);
+		return PTR_ERR(buf);
+	}
+
+	ret = fs_path_add(dest, buf, strlen(buf));
+	do_delayed_call(&done);
+	iput(inode);
+	return ret;
+}
+
+static int read_symlink(struct btrfs_root *root, u64 ino,
+			struct fs_path *dest)
+{
+	BTRFS_PATH_AUTO_FREE(path);
+	struct btrfs_key key;
+	int ret;
+
+	path = alloc_path_for_send();
+	if (!path)
+		return -ENOMEM;
+
+	key.objectid = ino;
+	key.type = BTRFS_FSCRYPT_INODE_CTX_KEY;
+	key.offset = 0;
+	ret = btrfs_search_slot(NULL, root, &key, path, 0, 0);
+	if (ret < 0)
+		return ret;
+	btrfs_release_path(path);
+
+	if (!ret)
+		return read_symlink_encrypted(root, ino, dest);
+
+	return __read_symlink(root, &key, path, ino, dest);
 }
 
 /*
