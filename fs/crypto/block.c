@@ -82,7 +82,8 @@ int fscrypt_prepare_inline_crypt_key(struct fscrypt_prepared_key *prep_key,
 {
 	const struct inode *inode = ci->ci_inode;
 	struct super_block *sb = inode->i_sb;
-	bool inlinecrypt = sb->s_flags & SB_INLINECRYPT;
+	bool inlinecrypt = sb->s_flags & SB_INLINECRYPT ||
+				sb->s_cop->has_per_extent_encryption;
 	struct fscrypt_mode *mode = ci->ci_mode;
 	enum blk_crypto_key_type key_type = is_hw_wrapped ?
 		BLK_CRYPTO_KEY_TYPE_HW_WRAPPED : BLK_CRYPTO_KEY_TYPE_RAW;
