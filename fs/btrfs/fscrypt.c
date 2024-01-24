@@ -150,6 +150,8 @@ static int btrfs_fscrypt_set_context(struct inode *inode, const void *ctx,
 		goto out;
 	}
 
+	set_bit(BTRFS_INODE_NEEDS_FULL_SYNC, &BTRFS_I(inode)->runtime_flags);
+
 	leaf = path->nodes[0];
 	ptr = btrfs_item_ptr_offset(leaf, path->slots[0]);
 	write_extent_buffer(leaf, ctx, ptr, len);
